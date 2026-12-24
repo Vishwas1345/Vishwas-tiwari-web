@@ -34,7 +34,7 @@ const How = () => (
 );
 
 export default function Home() {
-  usePage("Vishwas Tiwari, AI/Backend Engineer", "Vishwas Tiwari builds AI and the systems that keep it running. See the skills, the year on GitHub, and where to say hi.");
+  usePage("Vishwas Tiwari, AI/Backend Engineer", "I’m Vishwas, an AI/Backend Engineer. I build brains for software: AI tools and the backends behind them. Explore my work in 3D, made of 2,600 glowing neurons.");
   return (
     <>
       <Section shape="python">
