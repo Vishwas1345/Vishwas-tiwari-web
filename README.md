@@ -25,6 +25,6 @@ npm run lint
 
 ## Built with
 
-React, TypeScript, Vite, Tailwind CSS, [three.js](https://threejs.org) for the neurons, [GSAP](https://gsap.com) for the words, and the Geologica font. Hosted on Vercel.
+React, TypeScript, Vite, Tailwind CSS, [three.js](https://threejs.org) for the neurons, [GSAP](https://gsap.com) for the words, and the Geologica font. Hosted on Netlify.
 
 How it all works, and how to change it: [AGENTS.md](AGENTS.md). What it is meant to do: [the spec](docs/specs/neuron-redesign/SPEC.md).

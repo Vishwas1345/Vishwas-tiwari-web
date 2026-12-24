@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Vishwas Tiwari's portfolio. A static site: React 18, TypeScript (strict), Vite, Tailwind, React Router, three.js, GSAP. One small server function (`api/year.js`, run by Vercel), and no database. Use npm.
+Vishwas Tiwari's portfolio. A static site: React 18, TypeScript (strict), Vite, Tailwind, React Router, three.js, GSAP. One small server function (`netlify/functions/year.js`, run by Netlify), and no database. Use npm.
 
 `npm run dev`, `npm run build` (types, then build), `npm run lint`.
 
@@ -23,7 +23,7 @@ One set of 2,600 neurons (`src/brain/`) sits behind every page and never reloads
 | `src/brain/stage.ts` | Draws the neurons and moves them between shapes. Loaded after the words |
 | `src/brain/control.ts` | How pages talk to the neurons (chosen skill, drawing) |
 | `src/brain/network.ts`, `weights.json` | The real trained model from the Digit-Recognizer repo |
-| `api/year.js`, `src/brain/year.ts` | Daily GitHub contributions for the year skyline, read from the public profile. `year.json` is the saved copy used when that fails, and always with `npm run dev` |
+| `netlify/functions/year.js`, `src/brain/year.ts` | Daily GitHub contributions for the year skyline, read from the public profile. `year.json` is the saved copy used when that fails, and always with `npm run dev` |
 | `src/brain/moves.ts` | The little stories: parts of a shape that move when you reach it |
 | `src/components/Tools.tsx`, `src/sound.ts` | The 30-second summary, and the sounds |
 | `src/components/Dino.tsx` | A hidden one: type "dino" |
