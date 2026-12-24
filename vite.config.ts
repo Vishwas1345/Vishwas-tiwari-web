@@ -1,22 +1,14 @@
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react-swc";
 import path from "path";
-import { componentTagger } from "lovable-tagger";
+import react from "@vitejs/plugin-react-swc";
+import { defineConfig } from "vite";
 
-// https://vitejs.dev/config/
-export default defineConfig(({ mode }) => ({
-  server: {
-    host: "::",
-    port: 8080,
-  },
+// Sharing pictures need a full address. Vercel provides the site's own address while building.
+const site = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+
+export default defineConfig({
   plugins: [
     react(),
-    mode === 'development' &&
-    componentTagger(),
-  ].filter(Boolean),
-  resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
-  },
-}));
+    { name: "site-address", transformIndexHtml: (html) => html.replaceAll("%SITE%", site ? `https://${site}` : "") },
+  ],
+  resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
+});
