@@ -3,12 +3,13 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { control, type ShapeName } from "./control";
+import { control, LAYERS, type ShapeName } from "./control";
 import { FIRST, MOVES, PARTS } from "./moves";
-import { bestGuess, LAYERS, WEIGHTS, type Thought } from "./network";
+import type { Thought } from "./network";
 import { LETTER, writeBrain } from "./python";
 import { allSections, sectionOnScreen } from "./sections";
-import { buildShapes, cellAt, LABELS, LOOK, NEURONS, ORDER, POINTS, SOLID, wires } from "./shapes";
+import { cellAt, LABELS, LOOK, NEURONS, ORDER, POINTS, shapeMaker, SOLID } from "./shapes";
+import { yearReady } from "./year";
 
 const MIRROR = /* glsl */ `
 uniform float mirror, floorAt; // mirror is 1 for the copy that shows in the floor
@@ -24,8 +25,8 @@ vec4 reflected(vec4 world, out float left) {
 const VERTEX = /* glsl */ `
 precision highp float;
 precision highp sampler2D;
-${MIRROR}uniform sampler2D places, colours, firing;
-uniform int shapeA, shapeB, shapeC, rows, region;
+${MIRROR}uniform sampler2D placesA, placesB, placesC, coloursA, coloursB, coloursC, firing;
+uniform int shapeA, shapeB, shapeC, region;
 uniform float mixAB, mixC, time, aspect, glow, net, regionOn, dots;
 uniform float distanceFix;
 uniform mat4 moves[${PARTS * 3}]; // where the moving parts of shapes A, B and C are now
@@ -35,14 +36,14 @@ uniform vec3 wave; // where it was clicked, and how long ago
 attribute vec2 info; // how far along the neuron, and a random number for it
 varying vec3 tint;
 
-vec4 colourOf(int shape) { return texelFetch(colours, ivec2(gl_VertexID / ${POINTS}, shape), 0); }
+vec4 colourOf(sampler2D colours) { return texelFetch(colours, ivec2(gl_VertexID / ${POINTS}, 0), 0); }
 /** How a moving part is placed. Its brightness travels along in a spare corner. */
 mat4 moveOf(int slot, vec4 colour) {
   int part = int(colour.a * 255.0 + 0.5) - ${FIRST + 1};
   return part >= 0 && part < ${PARTS} ? moves[slot * ${PARTS} + part] : mat4(1.0);
 }
-vec3 place(int shape) {
-  vec4 p = texelFetch(places, ivec2(gl_VertexID % 1024, shape * rows + gl_VertexID / 1024), 0);
+vec3 place(sampler2D places) {
+  vec4 p = texelFetch(places, ivec2(gl_VertexID % 1024, gl_VertexID / 1024), 0);
   float a = time * p.w; // w is how fast this neuron circles the middle, usually 0
   return vec3(p.x * cos(a) + p.z * sin(a), p.y, p.z * cos(a) - p.x * sin(a));
 }
@@ -56,9 +57,9 @@ float late(float f) { return smoothstep(info.y * 0.4, 0.6 + info.y * 0.4, f); } 
 
 void main() {
   float ab = late(mixAB), c = late(mixC);
-  vec4 ca = colourOf(shapeA), cb = colourOf(shapeB), cc = colourOf(shapeC);
+  vec4 ca = colourOf(coloursA), cb = colourOf(coloursB), cc = colourOf(coloursC);
   mat4 ma = moveOf(0, ca), mb = moveOf(1, cb), mc = moveOf(2, cc);
-  vec3 p = mix(mix((ma * vec4(place(shapeA), 1.0)).xyz, (mb * vec4(place(shapeB), 1.0)).xyz, ab), (mc * vec4(place(shapeC), 1.0)).xyz, c);
+  vec3 p = mix(mix((ma * vec4(place(placesA), 1.0)).xyz, (mb * vec4(place(placesB), 1.0)).xyz, ab), (mc * vec4(place(placesC), 1.0)).xyz, c);
   ca.rgb *= 1.0 + ma[0].w; cb.rgb *= 1.0 + mb[0].w; cc.rgb *= 1.0 + mc[0].w;
   float loose = max(shapeA == shapeB ? 0.0 : sin(ab * 3.14159) * (1.0 - c), sin(c * 3.14159));
   p += loose * 0.38 * vec3(sin(p.y * 2.0 + info.y * 40.0), cos(p.x * 2.0 + info.y * 31.0), sin(p.x * 1.7 + info.y * 23.0));
@@ -178,7 +179,7 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const phoneQuery = matchMedia("(max-width: 899px)");
-  const { places, colours, width, rows } = buildShapes();
+  const make = shapeMaker();
 
   const texture = (data: Float32Array | Uint8Array, w: number, h: number, format: THREE.PixelFormat, type: THREE.TextureDataType) => {
     const t = new THREE.DataTexture(data, w, h, format, type);
@@ -188,10 +189,10 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
   const firing = new Float32Array(NEURONS).fill(0.12);
   const firingTexture = texture(firing, NEURONS, 1, THREE.RedFormat, THREE.FloatType);
   const u = {
-    places: { value: texture(places, width, rows * ORDER.length, THREE.RGBAFormat, THREE.FloatType) },
-    colours: { value: texture(colours, NEURONS, ORDER.length, THREE.RGBAFormat, THREE.UnsignedByteType) },
+    placesA: { value: null as THREE.Texture | null }, placesB: { value: null as THREE.Texture | null }, placesC: { value: null as THREE.Texture | null },
+    coloursA: { value: null as THREE.Texture | null }, coloursB: { value: null as THREE.Texture | null }, coloursC: { value: null as THREE.Texture | null },
     firing: { value: firingTexture },
-    shapeA: { value: 0 }, shapeB: { value: 0 }, shapeC: { value: 0 }, rows: { value: rows }, region: { value: -1 },
+    shapeA: { value: 0 }, shapeB: { value: 0 }, shapeC: { value: 0 }, region: { value: -1 },
     mixAB: { value: 0 }, mixC: { value: 0 }, time: { value: 0 }, aspect: { value: 1 }, glow: { value: 1 }, net: { value: 0 },
     regionOn: { value: 0 }, dots: { value: 1 }, pointer: { value: new THREE.Vector2(9, 9) }, wave: { value: new THREE.Vector3(9, 9, 99) },
     distanceFix: { value: 0 }, mirror: { value: 0 }, floorAt: { value: -2 }, floorUp: { value: new THREE.Vector3(0, 1, 0) }, moves: { value: Array.from({ length: PARTS * 3 }, () => new THREE.Matrix4()) }, awake: { value: calm ? 1 : 0 },
@@ -296,13 +297,36 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
   tunnel.visible = false;
   scene.add(tunnel);
   /** The colour a shape throws on the floor: its own neurons, mixed, and made richer. */
-  const lights = ORDER.map((_, shape) => {
+  const lightOf = (shape: number, colours: Uint8Array) => {
     const sum = [0, 0, 0];
-    for (let f = 0; f < NEURONS; f++) for (let k = 0; k < 3; k++) sum[k] += colours[(shape * NEURONS + f) * 4 + k];
+    for (let f = 0; f < NEURONS; f++) for (let k = 0; k < 3; k++) sum[k] += colours[f * 4 + k];
     if (LOOK[ORDER[shape]].light) return new THREE.Color(LOOK[ORDER[shape]].light).toArray();
     const top = Math.max(...sum), low = Math.min(...sum) * 0.8;
     return sum.map((n) => (n - low) / (top - low));
-  });
+  };
+
+  // Shapes are worked out one at a time: the one on screen first, the rest while nobody is waiting
+  type Made = { data: ReturnType<typeof make>; places: THREE.DataTexture; colours: THREE.DataTexture; light: number[] };
+  const made: (Made | undefined)[] = ORDER.map(() => undefined);
+  let network: typeof import("./network") | undefined, asked = false, failed = false, yearIn = false;
+  yearReady.then(() => { yearIn = true; });
+  /** Makes a shape if it can. The number network has to be downloaded first, and the year waits a moment for today's numbers. */
+  const ready = (shape: number) => {
+    if (made[shape]) return true;
+    if (ORDER[shape] === "year" && !yearIn) return false;
+    if (ORDER[shape] === "net" && !network && !failed) {
+      if (!asked) import("./network").then((n) => { network = n; }, () => { failed = true; });
+      asked = true;
+      return false;
+    }
+    const data = make(ORDER[shape], network?.wires);
+    const places = texture(data.places, data.width, data.rows, THREE.RGBAFormat, THREE.FloatType), colours = texture(data.colours, NEURONS, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+    renderer.initTexture(places);
+    renderer.initTexture(colours);
+    made[shape] = { data, places, colours, light: lightOf(shape, data.colours) };
+    for (const l of labels) if (l.shape === ORDER[shape] && !l.href) l.el.textContent = l.text;
+    return true;
+  };
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -318,7 +342,7 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
     } else el.textContent = l.text;
     if (l.kind) el.dataset.kind = l.kind;
     labelBox.append(el);
-    return { ...l, el };
+    return Object.assign(l, { el });
   });
 
   let w = 0, h = 0, phone = false, home = 9.4; // home: how far the camera usually is
@@ -332,6 +356,7 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
   const sizes: (Size | undefined)[] = ORDER.map(() => undefined);
   const spot = new THREE.Vector3(), swing = new THREE.Euler();
   const sizeOf = (shape: number) => {
+    const { places, colours } = made[shape]!.data;
     const loose = MOVES[ORDER[shape]]?.loose ?? [], { turn, tilt, sway } = LOOK[ORDER[shape]], xs: number[] = [], ys: number[] = [], feet: number[] = [], far = home;
     let height = 0;
     /** Where `spot` shows up on screen when the shape has swung to one side. */
@@ -342,8 +367,8 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
     };
     for (const side of [-1, 0, 1]) {
       for (let n = 0; n < NEURONS * POINTS; n += 23) {
-        if (loose.includes(colours[(shape * NEURONS + Math.floor(n / POINTS)) * 4 + 3] - FIRST)) continue;
-        spot.fromArray(places, (shape * rows * width + n) * 4);
+        if (loose.includes(colours[Math.floor(n / POINTS) * 4 + 3] - FIRST)) continue;
+        spot.fromArray(places, n * 4);
         const { x, y } = see(side);
         xs.push(x); ys.push(y); feet.push(height);
       }
@@ -485,7 +510,8 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
   const showThought = (t: Thought | null) => {
     wantFiring.fill(t ? 0 : 0.12);
     wantLit.fill(0);
-    if (t) {
+    if (t && network) {
+      const { wires, WEIGHTS } = network;
       const strength = wires.map(([l, i, j]) => Math.max(0, WEIGHTS[l][i * LAYERS[l] + j] * t[l][j]) * (l === 2 ? t[3][i] : 1));
       const top = [1e-9, 1e-9, 1e-9];
       wires.forEach(([l], k) => { top[l] = Math.max(top[l], strength[k]); });
@@ -493,7 +519,7 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
       let q = 0;
       for (const layer of t) { const max = Math.max(...layer) || 1; for (const value of layer) wantLit[q++] = value / max; }
     }
-    const digit = t ? String(bestGuess(t).digit) : "";
+    const digit = t && network ? String(network.bestGuess(t).digit) : "";
     for (const l of labels) if (l.kind === "digit") l.el.toggleAttribute("data-on", l.text === digit);
   };
   let thought: Thought | null = null;
@@ -506,8 +532,16 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
   const follow = (at: number, shapes: ShapeName[]) => {
     const i = Math.min(shapes.length - 1, Math.floor(at));
     a = id(shapes[i]);
-    b = id(shapes[Math.min(shapes.length - 1, i + 1)]);
     blend = at - i;
+    b = blend ? id(shapes[Math.min(shapes.length - 1, i + 1)]) : a; // at rest the next one may not be made yet
+  };
+
+  /** How far scrolling may go now: up to the first shape that is not ready yet. A long jump makes nothing on the way, as that would freeze the page. */
+  const reach = (at: number, shapes: ShapeName[]) => {
+    const way = at < scroll ? -1 : 1, last = way > 0 ? Math.ceil(at) : Math.floor(at);
+    let i = Math.min(shapes.length - 1, way > 0 ? Math.floor(scroll) : Math.ceil(scroll));
+    while (i !== last && (made[id(shapes[i + way])] || (Math.abs(at - scroll) <= 1 && ready(id(shapes[i + way]))))) i += way;
+    return way > 0 ? Math.min(at, i) : Math.max(at, i);
   };
 
   // Shapes with a story play it when they arrive, and again on the next visit
@@ -539,11 +573,14 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
     const { at, shapes } = sectionOnScreen();
     if (shapes.length) {
       if (scroll < 0) {
-        scroll = at;
+        if (!ready(id(shapes[Math.round(at)]))) return;
+        scroll = Math.round(at);
+        page = control.page; // nothing was drawn yet, so there is nothing to fly away from
+        control.dive = false;
         if (shapes[Math.round(at)] !== "python") u.awake.value = 1; // only the opening screen starts scattered
       }
       // A change that comes in the middle of another waits for it, so nothing jumps
-      if (page !== control.page && !arriving) {
+      if (page !== control.page && !arriving && ready(id(shapes[Math.round(at)]))) {
         page = control.page;
         c = id(shapes[Math.round(at)]);
         arriving = true;
@@ -554,21 +591,26 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
       }
       if (arriving) {
         over = calm ? 1 : Math.min(1, over + (dt / long) * (page === control.page ? 1 : 3)); // hurry when another is waiting
-        if (over === 1) {
+        const now = id(shapes[Math.round(at)]);
+        if (over === 1 && (now === c || page !== control.page || ready(now))) {
           a = b = c;
           blend = over = 0;
           arriving = diving = false;
-          const now = id(shapes[Math.round(at)]);
           if (page === control.page) {
             if (now === c) follow((scroll = Math.round(at)), shapes);
             else { c = now; arriving = true; long = 0.8; } // scrolled on in the meantime: rewire to what is there now
           }
         }
-      } else {
-        scroll = calm ? Math.round(at) : Math.abs(at - scroll) < 0.002 ? at : mix(scroll, at, Math.min(1, dt * 7));
+      } else if (page === control.page) {
+        const to = reach(at, shapes), now = id(shapes[Math.round(at)]);
+        // The visitor has scrolled past a shape that is not ready: rewire straight to where they are
+        if (Math.abs(at - to) > 0.5 && ready(now)) { c = now; arriving = true; long = 0.8; }
+        scroll = calm ? Math.round(to) : Math.abs(to - scroll) < 0.002 ? to : mix(scroll, to, Math.min(1, dt * 7));
         follow(Math.min(scroll, shapes.length - 1), shapes);
       }
     }
+
+    if (!ready(a) || !ready(b)) return;
 
     weight.fill(0);
     weight[a] += (1 - blend) * (1 - over);
@@ -592,11 +634,11 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
     const nod = spin.x - lean.y * 0.1; // the visitor looking from higher or lower
     group.rotation.set(tilt + nod, turn + (calm ? 0 : Math.sin(clock * 0.3) * sway) + lean.x * 0.18 + spin.y, 0);
     if (phone) glow *= Math.min(1.1, fit() / 0.84); // smaller shapes are denser, so they need less light
-    u.awake.value = Math.min(1, u.awake.value + dt / 2.4);
+    u.awake.value = Math.min(1, u.awake.value + dt / 1.5);
     // The floor sits just under whatever is standing on it
     weight.forEach((share, shape) => {
       if (!share) return;
-      const size = (sizes[shape] ??= sizeOf(shape)), [r, g, b] = lights[shape];
+      const size = (sizes[shape] ??= sizeOf(shape)), [r, g, b] = made[shape]!.light;
       stand += share * (size.foot - (LOOK[ORDER[shape]].lift ?? 0.17)); slope += share * floorTilt(LOOK[ORDER[shape]].tilt); light.r += r * share; light.g += g * share; light.b += b * share;
     });
     light.multiplyScalar(u.awake.value * seen);
@@ -612,6 +654,9 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
     shown.value = weight[id("python")];
     letters.visible = letters2.visible = shown.value > 0.01;
     u.shapeA.value = a; u.shapeB.value = b; u.shapeC.value = c;
+    const [A, B, C] = [made[a]!, made[b]!, made[over ? c : a]!];
+    u.placesA.value = A.places; u.placesB.value = B.places; u.placesC.value = C.places;
+    u.coloursA.value = A.colours; u.coloursB.value = B.colours; u.coloursC.value = C.colours;
     u.mixAB.value = blend; u.mixC.value = over;
     u.glow.value = glow * seen; u.net.value = net; u.time.value = calm ? 0 : clock;
     u.pointer.value.lerp(mouse, 0.18);
@@ -619,7 +664,7 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
     if (control.region >= 0) u.region.value = control.region;
     u.regionOn.value = mix(u.regionOn.value, control.region >= 0 ? 1 : 0, Math.min(1, dt * 8));
 
-    if (thought !== control.thought) showThought((thought = control.thought));
+    if (thought !== control.thought && (network || !control.thought)) showThought((thought = control.thought));
     if (net > 0) {
       for (let f = 0; f < NEURONS; f++) firing[f] += (wantFiring[f] - firing[f]) * 0.14;
       for (let q = 0; q < cellCount; q++) cellLit[q] += (wantLit[q] - cellLit[q]) * 0.16;
@@ -640,7 +685,24 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
   };
   renderer.setAnimationLoop(frame);
 
+  // The rest of the shapes, one by one: first what is on this page, nearest first
+  let chore = 0, before = -1, stopped = false;
+  const later = (wait: number) => { chore = window.setTimeout(() => ("requestIdleCallback" in window ? requestIdleCallback(prepare, { timeout: 1000 }) : prepare()), wait); };
+  const prepare = () => {
+    if (stopped) return;
+    const { at, shapes } = sectionOnScreen(), moving = arriving || at !== before;
+    before = at;
+    if (moving) return later(90);
+    const near = shapes.map((s, i) => [id(s), Math.abs(i - at)]).sort((p, q) => p[1] - q[1]).map(([s]) => s);
+    const next = [...near, ...ORDER.keys()].find((s) => !made[s] && (ORDER[s] !== "year" || yearIn) && (ORDER[s] !== "net" || network || failed || !asked));
+    if (next !== undefined) ready(next);
+    if (made.some((m) => !m)) later(90);
+  };
+  later(1700); // after the opening has played
+
   return () => {
+    stopped = true;
+    clearTimeout(chore);
     renderer.setAnimationLoop(null);
     removeEventListener("resize", resize);
     removeEventListener("pointermove", onMove);
@@ -652,7 +714,7 @@ export const startStage = (canvas: HTMLCanvasElement, labelBox: HTMLElement) => 
     root.removeAttribute("data-grab");
     labelBox.replaceChildren();
     for (const o of [lines, tips, cells, letters, lines2, letters2, floor, soft, tunnel]) { o.geometry.dispose(); o.material.dispose(); }
-    for (const t of [u.places.value, u.colours.value, firingTexture, sheet]) t.dispose();
+    for (const t of [...made.flatMap((m) => (m ? [m.places, m.colours] : [])), firingTexture, sheet]) t.dispose();
     small.dispose();
     composer.dispose();
     renderer.dispose();

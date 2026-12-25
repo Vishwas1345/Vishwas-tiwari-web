@@ -15,7 +15,7 @@ export type Pen = {
   thread: (at: V, r: number, sweep?: number) => V[];
   height: (x: number, z: number) => number;
   trace: (icon: string) => { edge: (n: number, total: number) => (t: number) => [number, number]; across: (n: number) => (t: number) => [number, number] };
-  share: (shape: ShapeName, draw: (at: number) => { line: V[]; colour: THREE.Color; spin?: number; move?: number }) => void;
+  share: (draw: (at: number) => { line: V[]; colour: THREE.Color; spin?: number; move?: number }) => void;
 };
 
 const v = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
@@ -44,6 +44,7 @@ export const GATES = [
 /** The mountain is a little smaller than the ground it is cut from. */
 export const MOUNTAIN = 0.82;
 
+/** One function for each picture. Nothing is worked out until it is called. */
 export const drawWork = ({ between, inBall, along, thread, height, trace, share }: Pen) => {
   const straight = (...p: V[]) => {
     const c = new THREE.CurvePath<V>();
@@ -93,9 +94,9 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     const end = (d: number) => { const p = [a, b]; p.splice(axis, 0, d); return v(p[0], p[1], p[2]).multiply(half).applyEuler(turned).add(at); };
     return stroke(straight(end(-1), end(1)), c, more, 0.01);
   })));
-  const paint = (shape: ShapeName, parts: Part[]) => {
+  const paint = (parts: Part[]) => {
     const total = parts.reduce((sum, p) => sum + p.size, 0);
-    share(shape, (at) => {
+    share((at) => {
       let pick = at * total, n = 0;
       while (n < parts.length - 1 && pick > parts[n].size) pick -= parts[n++].size;
       return { line: parts[n].line(), colour: parts[n].colour, spin: parts[n].spin, move: parts[n].move };
@@ -104,15 +105,16 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
 
   const moving = (move: number, parts: Part[]): Part[] => parts.map((p) => ({ ...p, move }));
 
-  const logo = trace(TESTDINO);
+  let traced: ReturnType<typeof trace> | undefined;
+  const logo = () => (traced ??= trace(TESTDINO));
   /** The logo with a front, a back, and sides that join them. at: turns a spot on the logo, -0.5 to 0.5, into a place. */
   const solidLogo = (at: (p: [number, number], z: number) => V, deep: number): Part[] => {
     const place = ([x, y]: [number, number], z: number) => at([(x - 331) / 663, (331 - y) / 663], z);
     return [
       ...([[deep, 30, colour("#ffffff", 0.8)], [-deep, 14, colour(GREEN, 0.6)]] as const).map(([z, size, c]): Part =>
-        ({ size, colour: c, line: () => { const line = logo.edge(between(0, 1), 1), off = inBall(0.012); return along((t) => place(line(t), z).add(off)); } })),
-      { size: 24, colour: colour(GREEN, 0.7), line: () => { const line = logo.across(Math.floor(between(0, 1e4))), z = between(deep * 0.6, deep); return along((t) => place(line(t), z)); } },
-      { size: 12, colour: colour(GREEN, 0.45), line: () => { const p = logo.edge(between(0, 1), 1)(0); return along((t) => place(p, deep - t * deep * 2)); } },
+        ({ size, colour: c, line: () => { const line = logo().edge(between(0, 1), 1), off = inBall(0.012); return along((t) => place(line(t), z).add(off)); } })),
+      { size: 24, colour: colour(GREEN, 0.7), line: () => { const line = logo().across(Math.floor(between(0, 1e4))), z = between(deep * 0.6, deep); return along((t) => place(line(t), z)); } },
+      { size: 12, colour: colour(GREEN, 0.45), line: () => { const p = logo().edge(between(0, 1), 1)(0); return along((t) => place(p, deep - t * deep * 2)); } },
       ball(place([458, 85], deep), deep * 0.26, colour("#ffffff"), 1.5),
     ];
   };
@@ -120,8 +122,10 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
   const arc = (r: number, y: number, sweep: number, spin: number, c: THREE.Color, size: number, start?: () => number): Part =>
     ({ size, colour: c, spin, line: () => { const a = start ? start() : between(0, 6.283), off = inBall(0.012); return along((t) => v(Math.cos(a + t * sweep) * r, y, Math.sin(a + t * sweep) * r).add(off)); } });
 
+  const pictures: Partial<Record<ShapeName, () => void>> = {};
+
   // TestDino as a small solar system: the logo in the middle, the tools it talks to around it
-  {
+  pictures.hub = () => {
     const parts: Part[] = solidLogo(([x, y], z) => faceHub(v(0.02 + x * 1.5, 0.08 + y * 1.5, z)), 0.1).map((p) => ({ ...p, size: p.size * 0.6, move: 7 }));
     parts.push(...moving(8, [arc(1.5, 0, 0.12, 0.12, colour(PALE, 0.5), 3, () => (Math.floor(between(0, 24)) / 24) * 6.283)]), ...moving(7, [arc(0.95, 0, 1.4, 0, colour(GREEN, 0.7), 6)]));
     TOOLS.forEach(({ colour: c, icon }, i) => {
@@ -139,11 +143,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       const start = (i / 6) * 6.283;
       parts.push(...moving(8, [arc(ORBIT, 0, 0.35, 0.3, colour(c), 1.6, () => start + 0.3), arc(1.5, 0, 0.3, -0.45, colour(c, 0.9), 1.2, () => start)]));
     });
-    paint("hub", parts);
-  }
+    paint(parts);
+  };
 
   // FuelMate: a fuel truck on its way to your pin
-  {
+  pictures.pin = () => {
     const floor = -1.1, drop = smooth(v(-0.75, 0.62, 0.7), v(-0.98, 0.2, 0.7), v(-0.95, -0.06, 0.7), v(-0.75, -0.17, 0.7), v(-0.55, -0.06, 0.7), v(-0.52, 0.2, 0.7), v(-0.75, 0.62, 0.7));
     const parts: Part[] = [...barrel(-1.85, 0.3, 0.2, 0.68, BLUE, 6, 0.6), stroke(drop, colour(GOLD), 3, 0.02)], wheels: Part[] = [];
     const cab = [v(0.45, -0.6), v(1.32, -0.6), v(1.32, -0.02), v(1.05, 0.62), v(0.45, 0.62), v(0.45, -0.6)];
@@ -173,11 +177,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     const pin = (t: number, a: number) => { const r = 0.42 * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.5) * (t > 0.8 ? Math.sqrt(Math.max(0, 1 - ((t - 0.8) / 0.2) ** 2)) : 1); return v(2.0 + Math.cos(a) * r, floor + t * 1.45, Math.sin(a) * r); };
     parts.push(...moving(5, [{ size: 9, colour: colour(PINK, 0.75), line: () => { const a = between(0, 6.283); return along((t) => pin(t, a)); } }, ball(v(2.0, floor + 1.0), 0.17, colour(GOLD), 2.5)]));
     for (const r of [0.3, 0.5]) parts.push({ size: 1.2, colour: colour(PINK, 0.5), line: () => { const a = between(0, 6.283), off = inBall(0.012); return along((t) => v(2.0 + Math.cos(a + t * 2) * r, floor, Math.sin(a + t * 2) * r).add(off)); } });
-    paint("pin", parts);
-  }
+    paint(parts);
+  };
 
   // Commit Climb: the mountain, with a trail, camps and a flag
-  {
+  pictures.mountain = () => {
     const ground = (x: number, z: number, up = 0) => v(x, height(x, z) - 1.6 + up, z).multiplyScalar(MOUNTAIN);
     const heat = ["#1b6fd6", BLUE, VIOLET, PINK, "#ffd9a0"].map((c) => new THREE.Color(c));
     const warm = (h: number) => { const t = THREE.MathUtils.clamp(h / 2.9, 0, 0.999) * 4, i = Math.floor(t); return heat[i].clone().lerp(heat[i + 1], t - i).multiplyScalar(0.28 + 0.12 * t); };
@@ -202,11 +206,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     climb.flag.copy(top);
     parts.push(...moving(9, [stroke(straight(top, top.clone().add(pole)), colour(PALE), 4, 0.01)]));
     parts.push({ size: 5, move: 10, colour: colour(PINK), line: () => { const y = between(0.28, 0.6); return along((t) => top.clone().add(v(t * 0.48, y + Math.sin(t * 6) * 0.04, Math.sin(t * 5) * 0.06))); } });
-    paint("mountain", parts);
-  }
+    paint(parts);
+  };
 
   // Interview Compass: a case, ticks, a raised star and a needle
-  {
+  pictures.compass = () => {
     const parts: Part[] = [ring(v(0, 0, 0.12), 1.62, colour(BLUE), 3, "z", 0.035), ring(v(0, 0, -0.16), 1.62, colour(BLUE, 0.5), 1.5, "z", 0.03), ring(v(0, 0, 0.06), 1.24, colour(BLUE, 0.6), 1)];
     for (let i = 0; i < 60; i++) {
       const a = (i / 60) * Math.PI * 2, main = i % 15 === 0, way = v(Math.cos(a), Math.sin(a));
@@ -227,11 +231,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       parts.push({ size: 5.5, colour: colour(c, 0.9), line: () => { const from = across.clone().multiplyScalar(between(-1, 1)).setZ(0.45); return along((t) => from.clone().lerp(tip, t)); } });
     }
     parts.push(ball(v(0, 0, 0.45), 0.14, colour(GOLD), 2.5));
-    paint("compass", parts);
-  }
+    paint(parts);
+  };
 
   // The start of Work: a rocket leaving its pad, with a bit of code on its side
-  {
+  pictures.rocket = () => {
     const PAD = -2.05, parts: Part[] = [];
     const hull: Part[] = [
       ...turned([[0.34, -0.75], [0.5, -0.2], [0.56, 0.45], [0.5, 1.0], [0.42, 1.28]], PALE, 26, 0.55),
@@ -260,18 +264,18 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       for (let i = 0; i < FLOORS; i++) parts.push(stroke(straight(leg(x, z, i * STEP), leg(nx, nz, (i + 1) * STEP), leg(x, z, (i + 1) * STEP)), colour(BLUE, 0.45), 1.3, 0.006));
     }
     parts.push(ball(foot.clone().add(v(0, FLOORS * STEP + 0.08)), 0.07, colour(PINK), 1.2));
-    paint("rocket", parts);
-  }
+    paint(parts);
+  };
 
   // TestDino MCP: a plug about to meet its socket
-  {
+  pictures.plug = () => {
     const plug: Part[] = [...barrel(-1.75, -0.75, 0, 0.55, ORANGE, 5), ...barrel(-2.0, -1.75, 0, 0.3, ORANGE, 3)], sparks: Part[] = [], parts: Part[] = barrel(1.95, 2.15, 0, 0.3, GREEN, 3);
     // The socket is clear in the middle, so the logo inside it can be seen
     for (const x of [0.6, 1.95]) parts.push(ring(v(x, 0), 0.82, colour(GREEN, x < 1 ? 0.75 : 0.35), x < 1 ? 2.2 : 1.4, "x"));
     parts.push({ size: 9, colour: colour(GREEN, 0.55), line: () => { const a = between(0.95, 2.19) * (between(0, 1) < 0.5 ? 1 : -1); return along((t) => v(0.6 + 1.35 * t, Math.sin(a) * 0.82, Math.cos(a) * 0.82)); } });
     const inLogo = ([x, y]: [number, number], z: number) => v(1.3 + ((x - 331) / 663) * 1.28, ((331 - y) / 663) * 1.28, 0.2 + z);
-    parts.push({ size: 24, colour: colour("#ffffff"), line: () => { const line = logo.edge(between(0, 1), 1), z = between(-0.03, 0.03); return along((t) => inLogo(line(t), z)); } });
-    parts.push({ size: 16, colour: colour(GREEN), line: () => { const line = logo.across(Math.floor(between(0, 1e4))), z = between(-0.03, 0.03); return along((t) => inLogo(line(t), z)); } });
+    parts.push({ size: 24, colour: colour("#ffffff"), line: () => { const line = logo().edge(between(0, 1), 1), z = between(-0.03, 0.03); return along((t) => inLogo(line(t), z)); } });
+    parts.push({ size: 16, colour: colour(GREEN), line: () => { const line = logo().across(Math.floor(between(0, 1e4))), z = between(-0.03, 0.03); return along((t) => inLogo(line(t), z)); } });
     parts.push(ball(inLogo([458, 85], 0), 0.022, colour("#ffffff"), 0.8));
     for (const y of [0.24, -0.24]) {
       plug.push(...barrel(-0.75, -0.12, y, 0.085, PALE, 3, 1.1).map((p) => ({ ...p, size: p.size * 2.5 })));
@@ -284,11 +288,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       const a = (i / 10) * Math.PI * 2 + 0.3, r = i % 2 ? 0.95 : 0.72, way = (d: number, bend: number) => v(0.24 + Math.cos(a) * d * 0.55 - Math.sin(a) * bend, Math.sin(a) * d + Math.cos(a) * bend, i % 3 ? 0.15 : -0.15);
       sparks.push(stroke(straight(way(0.36, 0), way(r * 0.62, 0.05), way(r * 0.68, -0.05), way(r, 0)), colour("#ffd02e"), 3.5, 0.01));
     }
-    paint("plug", [...moving(1, plug), ...moving(2, sparks), ...moving(3, parts)]);
-  }
+    paint([...moving(1, plug), ...moving(2, sparks), ...moving(3, parts)]);
+  };
 
   // Dino: the TestDino logo as a hologram, answering a question
-  {
+  pictures.dino = () => {
     const FLOOR = -1.75, BIG = 2.75, parts: Part[] = [];
     parts.push(...moving(1, solidLogo(([x, y], z) => v(0.12 + x * BIG, -0.12 + y * BIG, z), 0.17)));
     // The projector: rings on the floor, some turning one way and some the other
@@ -299,11 +303,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     parts.push({ size: 5, spin: 0.3, colour: colour(BLUE, 0.9), line: () => { const a = between(0, 6.283), r = between(0.9, 1.8), y = between(-1.5, 0.9); return along((t) => v(Math.cos(a) * r, y + t * 0.09, Math.sin(a) * r)); } });
     // The question, and the answer
     parts.push(...moving(3, [bubble(-2.35, 1.3, -0.75, 1.85, [-2.0, -2.2, 1.08], colour(BLUE))]), ...moving(4, [bubble(-1.55, 0.42, -0.05, 0.97, [-0.3, 0.12, 0.3], colour(GOLD))]));
-    paint("dino", parts);
-  }
+    paint(parts);
+  };
 
   // Failure classifier: a prism. Messy light goes in, clear colours come out
-  {
+  pictures.prism = () => {
     const parts: Part[] = [], corners = [v(0, 1.35), v(-1.2, -0.85), v(1.2, -0.85)].map((p) => p.add(v(-0.25, 0)));
     for (const z of [0.6, -0.6]) parts.push(stroke(straight(...[...corners, corners[0]].map((p) => p.clone().setZ(z))), colour(PALE, z > 0 ? 1 : 0.5), z > 0 ? 3 : 1.6, 0.02));
     for (const p of corners) parts.push(stroke(straight(p.clone().setZ(0.6), p.clone().setZ(-0.6)), colour(PALE, 0.7), 2.4, 0.02));
@@ -317,11 +321,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       parts.push({ size: 2.5, colour: colour(c, 0.35), line: () => { const off = inBall(0.03); return along((t) => enter.clone().lerp(out, t).add(off)); } });
       parts.push({ size: 9, colour: colour(c, 0.5), line: () => { const w = between(-1, 1), z = between(-1, 1); return along((t) => out.clone().lerp(to, t).add(v(0, w * (0.03 + t * 0.2), z * (0.04 + t * 0.12)))); } });
     });
-    paint("prism", parts);
-  }
+    paint(parts);
+  };
 
   // Experience: a road that climbs through a gate for each job
-  {
+  pictures.road = () => {
     const parts: Part[] = [], [first, second, next] = GATES.map((g) => g.at);
     const road = smooth(v(-2.35, -1.95, 2.6), first, v(-0.75, -1.3, 0.35), second, v(1.15, -0.7, -1.0), next, v(2.0, 0.1, -3.4));
     const beside = (t: number, off: number) => { const way = road.getTangentAt(t); return road.getPointAt(t).add(v(-way.z, 0, way.x).normalize().multiplyScalar(off)); };
@@ -342,11 +346,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     // Whatever comes next is bright
     const sun = next.clone().add(v(0, 0.75));
     parts.push({ size: 10, colour: colour(GOLD, 0.5), line: () => { const a = between(0, 6.283), r = between(0.75, 1.05), long = between(0.1, 0.4); return along((t) => sun.clone().add(v(Math.cos(a) * (r + t * long), Math.sin(a) * (r + t * long), -0.2))); } });
-    paint("road", parts);
-  }
+    paint(parts);
+  };
 
   // One big app: a block of small cubes, with a side that has come apart into services
-  {
+  pictures.split = () => {
     const parts: Part[] = [], half = v(0.25, 0.25, 0.25), bright = [ORANGE, VIOLET, GREEN, BLUE, "#ffd02e"];
     for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) for (let z = 0; z < 3; z++) {
       const home = v(-1.75 + x * 0.54, (y - 1) * 0.54 + 0.05, (z - 1) * 0.54);
@@ -355,11 +359,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       parts.push(...box(to, half.clone().multiplyScalar(1.05), colour(c), new THREE.Euler(n * 0.4, n * 0.7, n * 0.23), 1.7));
       parts.push({ size: 1.1, colour: colour(c, 0.35), line: () => { const off = inBall(0.2), end = to.clone().add(off.clone().multiplyScalar(0.6)), from = home.clone().add(off); return along((t) => from.clone().lerp(end, t).setY(from.y + (end.y - from.y) * t * t * (3 - 2 * t))); } });
     }
-    paint("split", parts);
-  }
+    paint(parts);
+  };
 
   // Messy errors: a tangle goes into a funnel, and comes out sorted into five jars
-  {
+  pictures.funnel = () => {
     const parts: Part[] = [], jars = [PINK, GOLD, GREEN, BLUE, VIOLET];
     parts.push({ size: 26, colour: colour("#ffffff", 0.45), line: () => { const a = between(0, 6.283), b = between(0, 6.283), k = between(1.5, 4), r = between(0.3, 0.72), at = inBall(0.35); return along((t) => v(Math.sin(a + t * k) * r * 1.35, 1.45 + Math.sin(b + t * k * 1.4) * r * 0.62, Math.cos(a * 2 + t * k * 1.2) * r).add(at)); } });
     parts.push({ size: 9, colour: colour(PINK, 0.8), line: () => { const a = between(0, 6.283), b = between(0, 6.283), wide = between(0.3, 0.95); return along((t) => v(Math.sin(a + t * 3) * wide, 1.45 + Math.cos(a + b * 0.2 + t * 3) * 0.5 * (1.25 - wide * 0.5), Math.cos(b + t * 3) * wide)); } });
@@ -374,11 +378,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       parts.push({ size: 1.6, colour: colour(c, 0.45), line: () => { const a = between(0, 6.283); return along((t) => v(x + Math.cos(a) * r, floor + t * 0.58, Math.sin(a) * r)); } });
       for (const [dx, dy] of [[-0.12, 0.13], [0.13, 0.13], [0, 0.33]]) parts.push(ball(v(x + dx, floor + dy, 0), 0.12, colour(c), 1.6));
     });
-    paint("funnel", parts);
-  }
+    paint(parts);
+  };
 
   // Chatbots for pharmacies: a message with a pill in it, and an answer being typed
-  {
+  pictures.chat = () => {
     const parts: Part[] = [];
     for (const [z, k] of [[0.16, 1], [-0.16, 0.4]]) parts.push(bubble(-2.2, -0.05, 0.75, 1.75, [-1.5, -1.95, -0.6], colour(PINK, k), z, 0.42, 3 * k), bubble(-0.45, -1.75, 2.15, -0.4, [1.5, 1.95, -2.2], colour(BLUE, k), z, 0.4, 3 * k));
     // The pill: two halves and a seam
@@ -388,11 +392,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     parts.push({ size: 4, colour: colour("#ffffff"), line: () => { const a = between(0, 6.283); return along((t) => skin(0, a + t * 2)); } });
     parts.push(...dotSquare(v(0.2, -1.08), 0.36, 2.2));
     for (let i = 0; i < 3; i++) parts.push(ball(v(1.0 + i * 0.36, -1.08), 0.11, colour(BLUE), 2.5));
-    paint("chat", parts);
-  }
+    paint(parts);
+  };
 
   // Automated office work: papers go in, gears turn, finished work comes out
-  {
+  pictures.gears = () => {
     const parts: Part[] = [];
     const gear = (at: V, r: number, teeth: number, start: number, c: string, hole = 0.45) => {
       const rim = (z: number) => straight(...Array.from({ length: teeth * 4 + 1 }, (_, i) => { const a = start + ((i + 0.5) / (teeth * 4)) * 6.283, out = i % 4 < 2 ? r * 1.2 : r; return at.clone().add(v(Math.cos(a) * out, Math.sin(a) * out, z)); }));
@@ -416,11 +420,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     parts.push(stroke(straight(good(-0.19, -0.02), good(-0.05, -0.18), good(0.2, 0.16)), colour(GREEN), 8, 0.02));
     // The way in and the way out
     for (const [from, to, c] of [[v(-1.42, 0.0), v(-0.98, 0.2), PALE], [v(0.98, 0.2), v(1.55, 0.05), GREEN]] as const) parts.push({ size: 5, colour: colour(c, 0.7), line: () => { const off = inBall(0.12); return along((t) => from.clone().lerp(to, t).addScaledVector(off, 1 - t * 0.5)); } });
-    paint("gears", parts);
-  }
+    paint(parts);
+  };
 
   // What comes next: an open door with light behind it
-  {
+  pictures.door = () => {
     const parts: Part[] = [], W = 0.78, low = -1.5, high = 1.6, swing = SWING;
     const frame = (x: number, up: number, z: number) => straight(v(-x, low, z), v(-x, up, z), v(x, up, z), v(x, low, z));
     parts.push(stroke(frame(W + 0.14, high + 0.14, 0.1), colour(PALE), 2.4, 0.016), stroke(frame(W, high, 0.1), colour(GOLD), 2.6, 0.016), stroke(frame(W, high, -0.15), colour(GOLD, 0.6), 1.4, 0.016));
@@ -435,11 +439,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     parts.push({ size: 18, move: 3, colour: colour("#ffd9a0", 0.5), line: () => { const x = between(-W, W) * 0.9, y = between(low + 0.2, high - 0.1), far = between(0.4, 3.2); return along((t) => v(x * (1 + t * far * 0.9), y + (y - 0.05) * t * far * 0.35, t * far)); } });
     // Something is waiting on the other side
     parts.push({ size: 9, colour: colour("#ffffff", 0.9), line: () => { const p = v(between(-W, W) * 0.9, between(low + 0.2, high - 0.1), between(-1.4, -0.3)); return along((t) => p.clone().add(v((t - 0.5) * 0.05, 0))); } });
-    paint("door", parts);
-  }
+    paint(parts);
+  };
 
   // Blog: an open book, with its pages lifting off
-  {
+  pictures.book = () => {
     const parts: Part[] = [];
     const page = (side: number, u: number, z: number, lift = 0) => v(side * u * 1.95, -1.15 + 0.42 * Math.sin(Math.PI * Math.pow(u, 0.6)) + lift, z);
     for (const side of [-1, 1]) {
@@ -458,22 +462,22 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       parts.push(stroke(straight(at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), at(-1, -1)), colour(c), 2.8, 0.01));
       for (const b of [0.45, 0, -0.45]) parts.push(stroke(straight(at(-0.6, b), at(b ? 0.6 : 0.2, b)), colour(c, 0.7), 2, 0.008));
     }
-    paint("book", parts);
-  }
+    paint(parts);
+  };
 
   // The best AI tools: a trophy
-  {
+  pictures.trophy = () => {
     const star = straight(...Array.from({ length: 11 }, (_, i) => { const a = Math.PI / 2 + (i / 10) * 6.283, r = i % 2 ? 0.17 : 0.4; return v(Math.cos(a) * r, 0.72 + Math.sin(a) * r, 1.02); }));
     const parts: Part[] = [...turned([[0.16, -0.55], [0.5, -0.35], [0.9, 0.2], [1.02, 0.9], [1.08, 1.6]], GOLD, 17, 0.4), ...turned([[0.42, -1.25], [0.15, -1.05], [0.11, -0.8], [0.16, -0.55]], GOLD, 5, 0.6)];
     parts.push(...box(v(0, -1.6), v(0.72, 0.32, 0.72), colour(VIOLET), undefined, 3), stroke(star, colour("#ffffff"), 6, 0.018));
     for (const side of [-1, 1]) for (const z of [-0.06, 0.06]) parts.push(stroke(smooth(v(side * 1.05, 1.3, z), v(side * 1.6, 1.35, z), v(side * 1.72, 0.8, z), v(side * 1.35, 0.2, z), v(side * 0.82, 0.05, z)), colour(ORANGE), 3, 0.022));
     // Confetti
     for (const c of [PINK, BLUE, GREEN, GOLD]) parts.push({ size: 2.2, colour: colour(c), line: () => { const a = between(0, 6.283), r = between(1.5, 2.3), p = v(Math.cos(a) * r, 0.7 + Math.sin(a) * r * 0.75, between(-0.6, 0.6)), way = inBall(0.09); return along((t) => p.clone().addScaledVector(way, t)); } });
-    paint("trophy", parts);
-  }
+    paint(parts);
+  };
 
   // An AI agent: a secret agent's hat, glasses and collar, with nobody inside
-  {
+  pictures.agent = () => {
     const parts: Part[] = [];
     const brim = (r: number, a: number) => v(Math.cos(a) * r, 0.62 + 0.13 * Math.cos(a * 2) * r * -0.6 - 0.05 * Math.sin(a), Math.sin(a) * r * 0.8);
     for (const [r, size, bright] of [[1.85, 11, 1], [1.78, 5, 0.6], [1.02, 5, 0.7]]) parts.push({ size, colour: colour(VIOLET, bright), line: () => { const a = between(0, 6.283); return along((t) => brim(r, a + t)); } });
@@ -491,11 +495,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       parts.push({ size: 8, colour: colour(GOLD, 0.35), line: () => { const x = between(0, 1); return along((t) => v(side * (0.7 + x * 0.75 + t * 0.3), -0.75 - x * 0.45 - t * (1.15 - x * 0.4), 0.6 - x * 0.5)); } });
     }
     parts.push(stroke(smooth(v(-0.12, -0.06, 0.87), v(0, -0.01, 0.9), v(0.12, -0.06, 0.87)), colour("#ffffff"), 6, 0.016));
-    paint("agent", parts);
-  }
+    paint(parts);
+  };
 
   // Tests in the cloud: results come down as reports
-  {
+  pictures.cloud = () => {
     const parts: Part[] = [];
     const bumps: [number, number, number][] = [[-1.2, 0.55, 0.52], [-0.45, 1.05, 0.72], [0.55, 0.95, 0.62], [1.25, 0.5, 0.48]];
     const top = (x: number) => Math.max(0.05, ...bumps.map(([bx, by, r]) => (Math.abs(x - bx) < r ? by + Math.sqrt(r * r - (x - bx) ** 2) : 0.05)));
@@ -509,11 +513,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       parts.push(stroke(straight(v(x - 0.24, y - 0.27), v(x + 0.24, y - 0.27)), colour(c, 0.7), 3, 0.01));
       parts.push({ size: 3.5, colour: colour(c, 0.6), line: () => { const off = inBall(0.1), way = new THREE.CubicBezierCurve3(v(x * 0.7, 0.05), v(x * 0.7, -0.35), v(x, -0.3), v(x, y + 0.5)); return along((t) => way.getPoint(t).addScaledVector(off, 1 - t * 0.6)); } });
     }
-    paint("cloud", parts);
-  }
+    paint(parts);
+  };
 
   // Three checks before AI gets in: a padlock with three ticks
-  {
+  pictures.lock = () => {
     const parts: Part[] = [], s = new THREE.Shape(), l = -1.25, b = -1.75, w = 1.25, t = 0.3, r = 0.28;
     s.moveTo(l + r, b).lineTo(w - r, b).absarc(w - r, b + r, r, -Math.PI / 2, 0, false).lineTo(w, t - r).absarc(w - r, t - r, r, 0, Math.PI / 2, false).lineTo(l + r, t).absarc(l + r, t - r, r, Math.PI / 2, Math.PI, false).lineTo(l, b + r).absarc(l + r, b + r, r, Math.PI, Math.PI * 1.5, false);
     const rim = (z: number) => straight(...s.getSpacedPoints(90).map((p) => v(p.x, p.y, z))), front = rim(0.38), back = rim(-0.38);
@@ -523,11 +527,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     const bar = smooth(v(-0.78, 0.3), v(-0.78, 0.95), v(-0.58, 1.55), v(0, 1.82), v(0.58, 1.55), v(0.78, 0.95), v(0.78, 0.3));
     parts.push({ size: 22, colour: colour(PALE, 0.7), line: () => { const from = between(0, 0.7), a = between(0, 6.283); return along((k) => { const at = bar.getPoint(from + k * 0.3), way = bar.getTangent(from + k * 0.3); return at.add(v(-way.y, way.x).multiplyScalar(Math.cos(a) * 0.15)).add(v(0, 0, Math.sin(a) * 0.15)); }); } });
     for (let i = 0; i < 3; i++) { const at = v((i - 1) * 0.74, -0.72, 0.4), c = [BLUE, VIOLET, GREEN][i]; parts.push(ring(at, 0.29, colour(c), 3.4), tick(at, 0.15, c, 8)); }
-    paint("lock", parts);
-  }
+    paint(parts);
+  };
 
   // Five ways to write tests: a pencil, and five lines it has written
-  {
+  pictures.pencil = () => {
     const parts: Part[] = [], tones = [PINK, GOLD, GREEN, BLUE, VIOLET], tip = v(0.35, -1.62, 0.2), way = v(0.52, 0.85, 0.05).normalize(), side = v(0.85, -0.52).normalize(), deep = way.clone().cross(side);
     const at = (d: number, a: number, r: number) => tip.clone().addScaledVector(way, d).addScaledVector(side, Math.cos(a) * r).addScaledVector(deep, Math.sin(a) * r);
     const R = 0.3, six = (d: number, r = R) => straight(...Array.from({ length: 7 }, (_, i) => at(d, (i / 6) * 6.283, r)));
@@ -539,11 +543,11 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
       parts.push(ring(v(-2.3, y), 0.1, colour(c), 4), stroke(straight(v(-2.0, y), v(mid, y)), colour(c), 5, 0.022), stroke(straight(v(mid + 0.16, y), v(to, y)), colour(c, 0.55), 5, 0.022));
     });
     parts.push(ball(tip, 0.1, colour("#ffffff"), 2.5));
-    paint("pencil", parts);
-  }
+    paint(parts);
+  };
 
   // All the posts: a stack of books, and something hot to drink
-  {
+  pictures.books = () => {
     const parts: Part[] = [];
     let book: Part[] = [];
     [[1.55, 0.05, VIOLET], [1.35, -0.16, BLUE], [1.45, 0.14, GREEN], [1.2, -0.06, GOLD], [1.3, 0.2, PINK]].forEach(([w, spin, c], i) => {
@@ -560,6 +564,7 @@ export const drawWork = ({ between, inBall, along, thread, height, trace, share 
     const cup = turned([[0.3, 0.42], [0.4, 0.6], [0.44, 1.05]], PALE, 6, 0.6); parts.push(...moving(6, cup));
     parts.push(...moving(6, [stroke(smooth(v(0.42, 0.95), v(0.72, 0.95), v(0.72, 0.62), v(0.38, 0.58)), colour(PALE), 5, 0.02)]));
     for (const x of [-0.18, 0, 0.18]) parts.push({ size: 2.6, move: 7, colour: colour(ORANGE, 0.6), line: () => { const off = inBall(0.03), from = between(0, 0.5); return along((t) => { const k = from + t * 0.5; return v(x + Math.sin(k * 6 + x * 9) * 0.09, 1.15 + k * 0.8).add(off); }); } });
-    paint("books", parts);
-  }
+    paint(parts);
+  };
+  return pictures;
 };

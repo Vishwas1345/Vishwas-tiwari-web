@@ -1,8 +1,8 @@
 // The real network from github.com/Vishwas1345/Digit-Recognizer, run in the browser.
 // weights.json is that repo's models/weights.npz with each matrix stored as 16-bit whole numbers.
+import { LAYERS } from "./control";
 import raw from "./weights.json";
 
-export const LAYERS = [784, 128, 64, 10];
 
 const unpack = (w: { q: string; m: number }) => {
   const bytes = Uint8Array.from(atob(w.q), (c) => c.charCodeAt(0));
@@ -11,6 +11,20 @@ const unpack = (w: { q: string; m: number }) => {
 
 /** WEIGHTS[l][i * LAYERS[l] + j] joins cell j of layer l to cell i of the next layer. */
 export const WEIGHTS = [unpack(raw.W0), unpack(raw.W1), unpack(raw.W2)];
+/** The network has about 110,000 wires. Only the strongest get a neuron: [layer, to, from]. */
+export type Wire = [number, number, number];
+export const wires: Wire[] = [];
+const strongest = (l: number, i: number, count: number) => {
+  const n = LAYERS[l];
+  return Array.from({ length: n }, (_, j) => [Math.abs(WEIGHTS[l][i * n + j]), j])
+    .sort((a, b) => b[0] - a[0])
+    .slice(0, count)
+    .map((x) => x[1]);
+};
+for (let i = 0; i < 10; i++) for (let j = 0; j < 64; j++) wires.push([2, i, j]);
+for (let i = 0; i < 64; i++) for (const j of strongest(1, i, 13)) wires.push([1, i, j]);
+for (let i = 0; i < 128; i++) for (const j of strongest(0, i, 9)) wires.push([0, i, j]);
+
 const BIAS = [raw.b0.v, raw.b1.v, raw.b2.v];
 
 /** Every layer's values, from the picture to the ten chances that add up to 1. */

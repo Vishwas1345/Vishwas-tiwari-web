@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { sectionOnScreen } from "./sections";
-import { yearReady } from "./year";
 
 /** The one set of neurons behind every page. Text never waits for it. */
 export const Brain = () => {
@@ -11,7 +10,7 @@ export const Brain = () => {
   useEffect(() => {
     let stop: (() => void) | undefined;
     let gone = false;
-    yearReady.then(() => import("./stage"))
+    import("./stage")
       .then(({ startStage }) => {
         if (!gone) stop = startStage(canvas.current!, labels.current!);
       })
