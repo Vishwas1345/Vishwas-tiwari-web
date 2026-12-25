@@ -5,6 +5,9 @@ export type ShapeName =
   | "hi" | "labs" | "compass" | "pin" | "chat" | "lost" | "year" | "split" | "galaxy" | "small" | "triage" | "plug" | "dino" | "prism" | "road" | "funnel" | "gears" | "door"
   | "book" | "trophy" | "agent" | "cloud" | "lock" | "pencil" | "books" | "rocket";
 
+/** How many cells each layer of the number network has. Kept here because the network itself is a big download. */
+export const LAYERS = [784, 128, 64, 10];
+
 /**
  * What pages tell the neurons. The 3D code reads this every frame, so pages never
  * wait for it to load. The resting shape comes from the data-shape of the section on screen.

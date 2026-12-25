@@ -78,6 +78,7 @@ Each has a link to the code and, where there is one, to the live app. The TestDi
 - Text is always normal page text, never part of the 3D, so it stays sharp, searchable and readable by screen readers.
 - Everything on a page can be read if the 3D cannot run; a still picture of the shape takes its place.
 - People who ask their device for less motion get still shapes and no automatic movement.
+- The 3D never waits for anything it does not need: the shape on screen is built first and the others afterwards, one at a time. The number network downloads only after that, or when someone reaches it. If it cannot load, its shape is drawn with plain wires.
 - Phones show the shape on top and the words below, with nothing overlapping.
 - The number network runs on the visitor's own device. Drawings are never sent or saved.
 - One idea per screen, in few words. Words fade as they scroll away, so only one screen has attention.

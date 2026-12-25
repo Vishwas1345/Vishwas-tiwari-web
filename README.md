@@ -50,7 +50,8 @@ flowchart LR
 ```
 
 - **One canvas, never reloaded.** It sits behind every page, so shapes can turn into each other.
-- **All 32 shapes live on the graphics card**, 28 points for each neuron. Changing shape is just reading from a different row.
+- **All 32 shapes live on the graphics card**, 28 points for each neuron. Changing shape is just reading from a different picture.
+- **It starts fast.** Only the shape you are looking at is built first. The rest are made one at a time while you read.
 - **The words are normal text**, so they stay sharp, searchable and readable by screen readers.
 - **Nobody is left out.** Phones get their own layout, people who prefer less motion get still shapes, and browsers without 3D get pictures.
 - **The year updates itself** from my public GitHub profile, with a saved copy for when GitHub does not answer.

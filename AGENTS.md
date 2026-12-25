@@ -20,7 +20,7 @@ One set of 2,600 neurons (`src/brain/`) sits behind every page and never reloads
 | `src/brain/python.ts` | The Python code the opening brain is written in, and where each letter goes |
 | `src/brain/logo.ts` | The TestDino logo, and the icons of the tools around it |
 | `src/brain/work.ts` | Most of the pictures on Work, Experience and Blog |
-| `src/brain/stage.ts` | Draws the neurons and moves them between shapes. Loaded after the words |
+| `src/brain/stage.ts` | Draws the neurons and moves them between shapes. Downloads alongside the page (see `early-downloads` in `vite.config.ts`), and makes each shape just before it is needed |
 | `src/brain/control.ts` | How pages talk to the neurons (chosen skill, drawing) |
 | `src/brain/network.ts`, `weights.json` | The real trained model from the Digit-Recognizer repo |
 | `netlify/functions/year.js`, `src/brain/year.ts` | Daily GitHub contributions for the year skyline, read from the public profile. `year.json` is the saved copy used when that fails, and always with `npm run dev` |
@@ -32,7 +32,7 @@ One set of 2,600 neurons (`src/brain/`) sits behind every page and never reloads
 ## Common changes
 
 - **Project, job or skill:** edit `src/data.ts`. `SKILLS` must stay in the order of the brain regions set in `shapes.ts`, and `SMALLER` in the order of the little `objects` there. A new smaller project needs its own object.
-- **New shape:** add its name in `control.ts`, then to `ORDER`, `LOOK` and `buildShapes` in `shapes.ts`, and add a picture at `public/stills/<shape>.webp` for browsers without 3D.
+- **New shape:** add its name in `control.ts`, then to `ORDER`, `LOOK` and `makers` in `shapes.ts` (or `pictures` in `work.ts`), and add a picture at `public/stills/<shape>.webp` for browsers without 3D.
 - **Résumé:** replace `public/Vishwas-Tiwari-Resume.pdf`, keeping the name.
 - **Phone layout:** switches at 900px, set in `tailwind.config.ts`, `index.css` and `stage.ts`. Change all three.
 
